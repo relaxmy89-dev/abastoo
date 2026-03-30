@@ -1,0 +1,64 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role (admin, seller, or customer)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "seller", "customer"] },
+        "displayName": { "type": "string" },
+        "phone": { "type": "string", "description": "Customer phone number" },
+        "stall": { "type": "string", "description": "Seller stall number (Puesto)" },
+        "warehouse": { "type": "string", "description": "Seller warehouse number (Nave)" },
+        "isProfileComplete": { "type": "boolean" }
+      },
+      "required": ["uid", "email", "role", "isProfileComplete"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Wholesale product details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "image": { "type": "string" },
+        "price": { "type": "number" },
+        "category": { "type": "string" },
+        "isOffer": { "type": "boolean" }
+      },
+      "required": ["id", "name", "price"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "customerUid": { "type": "string" },
+        "items": { "type": "array" },
+        "status": { "type": "string" },
+        "total": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerName", "items", "status", "customerUid"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Product catalog"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Customer orders"
+    }
+  }
+}

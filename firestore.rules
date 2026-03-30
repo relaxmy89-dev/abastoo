@@ -1,0 +1,184 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid}
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //   - role: string (required, enum: ["admin", "seller", "customer"])
+    //   - displayName: string
+    //   - phone: string (optional, customer)
+    //   - stall: string (optional, seller)
+    //   - warehouse: string (optional, seller)
+    //   - isProfileComplete: boolean (required)
+    //
+    // Collection: products
+    // Document ID: {productId}
+    // Fields:
+    //   - id: string (required)
+    //   - name: string (required)
+    //   - image: string
+    //   - price: number (required)
+    //   - category: string
+    //   - isOffer: boolean (optional)
+    //
+    // Collection: orders
+    // Document ID: {orderId}
+    // Fields:
+    //   - id: string (required)
+    //   - customerName: string (required)
+    //   - customerPhone: string
+    //   - customerUid: string (required)
+    //   - items: list (required)
+    //   - status: string (required)
+    //   - total: number
+    //   - createdAt: string (required, date-time)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (
+          (request.auth.token.email == "relaxmy89@gmail.com" && request.auth.token.email_verified == true) ||
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+        );
+    }
+
+    function isSeller() {
+      return isAuthenticated() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'seller';
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url == "" || url.matches("^https?://.*"));
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.uid is string &&
+             data.email is string &&
+             isValidEmail(data.email) &&
+             data.role in ['admin', 'seller', 'customer'] &&
+             data.displayName is string &&
+             data.isProfileComplete is bool &&
+             data.displayName.size() > 0 && data.displayName.size() < 100 &&
+             (!('phone' in data) || data.phone is string) &&
+             (!('stall' in data) || data.stall is string) &&
+             (!('warehouse' in data) || data.warehouse is string);
+    }
+
+    function isValidProduct(data) {
+      return data.id is string &&
+             data.name is string &&
+             data.price is number &&
+             data.price >= 0 &&
+             data.name.size() > 0 && data.name.size() < 200 &&
+             (!('image' in data) || isValidUrl(data.image)) &&
+             (!('category' in data) || data.category is string) &&
+             (!('isOffer' in data) || data.isOffer is bool);
+    }
+
+    function isValidOrder(data) {
+      let validStatuses = ['Pendiente', 'En Preparación', 'Enviado', 'En Camino', 'Listo para Retiro', 'Entregado', 'Cancelado'];
+      return data.id is string &&
+             data.customerName is string &&
+             data.customerUid is string &&
+             data.items is list &&
+             data.status in validStatuses &&
+             data.customerName.size() > 0 && data.customerName.size() < 100 &&
+             data.items.size() > 0 && data.items.size() < 100 &&
+             (!('customerPhone' in data) || data.customerPhone is string) &&
+             (!('total' in data) || data.total is number) &&
+             (!('createdAt' in data) || isValidDateString(data.createdAt));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) && isValidUser(request.resource.data) && 
+                      uidUnchanged() && (request.resource.data.role != 'admin' || isAdmin());
+      allow update: if isValidUser(request.resource.data) && (
+                        (isOwner(uid) && uidNotModified() && request.resource.data.role == resource.data.role) || 
+                        isAdmin()
+                      );
+    }
+
+    match /products/{productId} {
+      allow read: if isAuthenticated();
+      allow create: if (isAdmin() || isSeller()) && isValidProduct(request.resource.data);
+      allow update: if (isAdmin() || isSeller()) && isValidProduct(request.resource.data);
+      allow delete: if isAdmin() || isSeller();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.customerUid || isSeller() || isAdmin());
+      allow create: if isAuthenticated() && isValidOrder(request.resource.data) && request.auth.uid == request.resource.data.customerUid;
+      allow update: if isValidOrder(request.resource.data) && (
+        (isOwner(resource.data.customerUid) && resource.data.status in ['Pendiente', 'En Preparación']) ||
+        isSeller() || isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

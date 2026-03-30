@@ -1,0 +1,5 @@
+{
+  "name": "ABASTO MAYORISTA",
+  "description": "Sistema de gestión mayorista para el Mercado de Abasto con interfaces separadas para clientes y vendedores, permitiendo pedidos ciegos y valorización en tiempo real.",
+  "requestFramePermissions": []
+}
